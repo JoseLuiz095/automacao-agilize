@@ -1,0 +1,29 @@
+CORRECAO NFCOM - AUTOMACAO AGILIZE
+
+Projeto completo com a correcao de leitura de NFCom e pareamento com boleto.
+Base: main do GitHub, versao 0.10.17, commit 7a711cdc601f68283368a4d5306e3c5fa830c47e.
+Esta entrega e uma correcao de codigo-fonte; nao e um instalador Windows.
+A correcao ainda nao foi enviada ao GitHub, que negou gravacao pela integracao.
+
+COMO TESTAR
+1. Extraia em uma pasta nova no Windows.
+2. Execute FERRAMENTAS\01_EXECUTAR_DEV.bat para abrir o aplicativo com a correcao.
+3. Adicione juntos a nota NFCom e o boleto e mantenha o destino Automatico.
+4. Confira um unico lancamento com os dois anexos, em Doc. - Contas a pagar.
+5. Prepare o formulario e confira os dados antes do envio manual.
+
+VALIDACOES EXECUTADAS
+27 scripts de validacao passaram, incluindo 7 novos testes de NFCom.
+Os dois PDFs fornecidos foram lidos juntos nas duas ordens e individualmente.
+Os testes incluidos no projeto usam dados ficticios e PDFs temporarios.
+O envio em uma sessao real do Agilize nao foi executado neste ambiente.
+
+PUBLICACAO
+O publicador existente permanece em FERRAMENTAS\07_PUBLICAR_VERSAO.bat.
+A versao e definida no publicador ao gerar o instalador no Windows.
+Nenhuma Release foi criada nesta entrega; VERSAO.txt permanece na versao-base.
+Antes de publicar, incorpore eventuais alteracoes locais posteriores a essa base.
+
+Arquivos alterados: app\pdf_reader.py e app\batch.py.
+Testes: tests\test_regressoes_v_nfcom.py.
+Detalhes: DOCUMENTACAO\CORRECAO_NFCOM.md.

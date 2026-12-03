@@ -145,6 +145,40 @@ def _is_nota_debito(texto: str) -> bool:
     return "NOTA DE DEBITO" in sem_acento(texto).upper()
 
 
+def _is_nfcom(texto: str) -> bool:
+    upper = sem_acento(texto).upper()
+    return bool(re.search(r"\bNFCOM\b", upper)) or (
+        "NOTA FISCAL FATURA DE SERVICOS DE COMUNICACAO ELETRONICA" in upper
+    )
+
+
+def _achar_numero_nfcom(texto: str) -> str:
+    if not _is_nfcom(texto):
+        return ""
+    value = _match_primeiro(sem_acento(texto), [
+        r"NOTA\s+FISCAL\s+FATURA\s+N[º°o.]\s*:?\s*(\d{1,9})(?!\d)",
+        r"\bNFCOM\b[^\n]{0,60}?\bMODELO\s+62\s*[:\-]?\s*N[º°o.]\s*:?\s*(\d{1,9})(?!\d)",
+    ])
+    return value.lstrip("0") or ("0" if value else "")
+
+
+def _achar_nome_provider_nfcom(texto: str, provider_cnpj: str) -> str:
+    if not _is_nfcom(texto) or not provider_cnpj:
+        return ""
+    linhas = _linhas(texto)
+    digits = re.sub(r"\D", "", provider_cnpj)
+    for i, linha in enumerate(linhas):
+        if digits not in re.sub(r"\D", "", linha):
+            continue
+        for cand in reversed(linhas[max(0, i - 8):i]):
+            norm = sem_acento(cand).upper()
+            if re.search(r"\b(?:LTDA|EIRELI|EPP|S/?A)\b", norm) and not any(
+                marker in norm for marker in ("CNPJ", "ENDERECO", "RUA ", "NOTA FISCAL")
+            ):
+                return cand[:160]
+    return ""
+
+
 def _valor_vizinho_rotulo(texto: str, rotulos: tuple[str, ...], regex: re.Pattern, alcance: int = 4) -> str:
     linhas = _linhas(texto)
     rotulos_norm = tuple(sem_acento(x).upper() for x in rotulos)
@@ -232,6 +266,10 @@ def _achar_nota_fiscal_referenciada_boleto(texto: str) -> str:
     upper = sem_acento(texto).upper()
     if not any(x in upper for x in ("RECIBO DO PAGADOR", "FICHA DE COMPENSACAO", "BOLETO")):
         return ""
+
+    nfcom = _achar_numero_nfcom(texto)
+    if nfcom:
+        return nfcom
 
     patterns = [
         r"NOTA\s+FISCAL\s*[:\-]?\s*\n\s*0*(\d{3,14})(?!\d)",
@@ -375,6 +413,11 @@ def _score_documento(texto: str) -> tuple[int, int]:
     nota = sum(peso for palavra, peso in nota_keywords.items() if palavra in upper)
     pagamento = sum(peso for palavra, peso in pagamento_keywords.items() if palavra in upper)
 
+    # O DANFE-COM pode trazer linha digitavel sem ser o boleto. O resumo
+    # fiscal impresso no boleto, por sua vez, nao o transforma em nota oficial.
+    if _is_nfcom(texto) and "DOCUMENTO AUXILIAR DA NOTA FISCAL FATURA" in upper:
+        nota += 100
+
     if _achar_linha_digitavel(texto):
         pagamento += 35
 
@@ -505,6 +548,9 @@ def _achar_provider_cnpj(texto: str, company_cnpj: str) -> str:
 
 
 def _achar_nome_provider(texto: str, provider_cnpj: str) -> str:
+    nfcom = _achar_nome_provider_nfcom(texto, provider_cnpj)
+    if nfcom:
+        return nfcom
     # DANFSe nacional: PRESTADOR / FORNECEDOR -> CNPJ -> Nome / Nome Empresarial -> valor.
     m = re.search(
         r"PRESTADOR\s*/\s*FORNECEDOR.*?Nome\s*/\s*Nome\s+Empresarial\s*\n\s*([^\n]{4,180})",
@@ -573,6 +619,9 @@ def _parece_nome_empresa(value: str) -> bool:
 
 def _achar_nome_provider_recibo(texto: str, provider_cnpj: str) -> str:
     """Prioriza o nome que aparece no recibo/boleto junto ao CNPJ do cedente."""
+    nfcom = _achar_nome_provider_nfcom(texto, provider_cnpj)
+    if nfcom:
+        return nfcom
     if not provider_cnpj:
         return ""
     linhas = _linhas(texto)
@@ -625,6 +674,10 @@ def _achar_numero_nota(texto: str) -> str:
     *antes* do rotulo ``Numero da Nota``. Por isso a leitura por linhas e
     feita antes dos regex genericos.
     """
+    nfcom = _achar_numero_nfcom(texto)
+    if nfcom:
+        return nfcom
+
     # Layout da Prefeitura de Linhares: a extracao textual do PDF pode inverter
     # as duas celulas do cabecalho. No texto real aparece:
     #   NOTA FISCAL ...\n2670\nNumero RPS\n2657
@@ -714,7 +767,7 @@ def _achar_emissao(texto: str) -> str:
         r"DATA\s+FATO\s+GERADOR\s*\n\s*(\d{2}[/-]\d{2}[/-]\d{4})",
         r"(\d{2}[/-]\d{2}[/-]\d{4})\s+\d{2}:\d{2}(?::\d{2})?\s*\n\s*EMITIDO\s+EM",
         r"DATA\s+E\s+HORA\s+DA\s+EMISS[AÃ]O\s+DA\s+NFS[- ]?E\s*\n\s*(\d{2}[/-]\d{2}[/-]\d{4})",
-        r"DATA\s+(?:E\s+HORA\s+)?(?:DA\s+)?EMISS[AÃ]O(?:\s+DA\s+NFS[- ]?E)?\s*[:\-]?\s*(\d{2}[/-]\d{2}[/-]\d{4})",
+        r"DATA\s+(?:E\s+HORA\s+)?(?:(?:DA|DE)\s+)?EMISS[AÃ]O(?:\s+DA\s+NFS[- ]?E)?\s*[:\-]?\s*(\d{2}[/-]\d{2}[/-]\d{4})",
         r"EMISS[AÃ]O\s*[:\-]?\s*(\d{2}[/-]\d{2}[/-]\d{4})",
         r"EMITID[AO]\s+EM\s*[:\-]?\s*(\d{2}[/-]\d{2}[/-]\d{4})",
     ]
@@ -722,6 +775,13 @@ def _achar_emissao(texto: str) -> str:
 
 
 def _achar_valor(texto: str) -> str:
+    if _is_nfcom(texto):
+        value = _match_primeiro(texto, [
+            r"TOTAL\s+A\s+PAGAR\s*[:\-]?\s*(?:R\$\s*)?([\d.]+,\d{2})",
+            r"VALOR\s+TOTAL\s+NFF\s*[:\-]?\s*(?:R\$\s*)?([\d.]+,\d{2})",
+        ])
+        if value:
+            return value
     debit = _achar_valor_nota_debito(texto)
     if debit:
         return debit
@@ -886,6 +946,12 @@ def _achar_meio_pagamento_descricao(texto: str) -> str:
 def _achar_referencia_periodo(texto: str) -> str:
     """Extrai referencias mensais como ``Julho/2026`` ou ``Ago/2026``."""
     normalized = sem_acento(texto).upper()
+    if _is_nfcom(texto):
+        m = re.search(r"\bREFERENCIA\s*:\s*(0?[1-9]|1[0-2])/(\d{4})\b", normalized)
+        if m:
+            meses = ("Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+                     "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro")
+            return f"{meses[int(m.group(1)) - 1]}/{m.group(2)}"
     m = re.search(
         r"\b(?:REF\.?|REFERENCIA|REFERENTE\s+A)\s*[:\-]?\s*"
         r"(JAN(?:EIRO)?|FEV(?:EREIRO)?|MAR(?:CO)?|ABR(?:IL)?|MAI(?:O)?|JUN(?:HO)?|"
@@ -922,6 +988,10 @@ def _achar_linha_digitavel(texto: str) -> str:
 
 
 def _achar_valor_pagamento(texto: str) -> str:
+    if _is_nfcom(texto) and "DOCUMENTO AUXILIAR DA NOTA FISCAL FATURA" in sem_acento(texto).upper():
+        value = _achar_valor(texto)
+        if value:
+            return value
     # Primeiro usa rotulos de valor explicitamente associados ao pagamento.
     patterns = [
         r"VALOR\s+(?:A\s+)?PAGAR\s*[:\-]?\s*\n?\s*R\$?\s*([\d.]+,\d{2})",
@@ -1102,7 +1172,10 @@ def _achar_nosso_numero(texto: str) -> str:
         re.IGNORECASE | re.MULTILINE,
     )
     if inline:
-        return inline.strip()
+        # A extracao por colunas pode colocar a data de processamento entre
+        # o rotulo e o Nosso Numero. Datas nao sao identificadores bancarios.
+        if not DATE_RE.fullmatch(inline.strip()):
+            return inline.strip()
 
     # Em alguns PDFs a ordem de extracao separa os rotulos dos valores.
     # Entre os codigos com digito verificador, o Nosso Numero normalmente possui

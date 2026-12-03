@@ -20,6 +20,7 @@ from pdf_reader import (
     _achar_valor,
     _achar_valor_pagamento,
     _is_demonstrativo_sem_valor_fiscal,
+    _is_nfcom,
     _normalizar_documento_base,
     _score_documento,
     extrair_dados,
@@ -109,6 +110,10 @@ class GrupoLancamento:
 
 def _tipo_sugerido(texto: str, score_nota: int, score_pagamento: int) -> str:
     upper = sem_acento(texto).upper()
+    # NFCom e um documento de comunicacao, nao uma NFS-e municipal. O envio
+    # utiliza o adaptador existente de Contas a pagar, com ambos os PDFs.
+    if _is_nfcom(texto):
+        return "documentos"
     if "NOTA DE DEBITO" in upper:
         return "documentos"
     if (
@@ -201,6 +206,12 @@ def analisar_documento(path: str | Path) -> DocumentoInfo:
 
 
 def _hard_veto(a: DocumentoInfo, b: DocumentoInfo) -> bool:
+    # Referencias fiscais explicitas diferentes nao podem ser unidas pelo
+    # fallback de fornecedor + empresa + valor, mesmo com totais iguais.
+    if (_is_nfcom(a.texto) and _is_nfcom(b.texto)
+            and a.numero_fiscal and b.numero_fiscal
+            and a.numero_fiscal != b.numero_fiscal):
+        return True
     # CNPJs diferentes sao uma prova forte de que os PDFs pertencem a cobrancas distintas.
     if a.provider_cnpj and b.provider_cnpj and a.provider_cnpj != b.provider_cnpj:
         return True
